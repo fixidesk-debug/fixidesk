@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { 
   Phone, 
   PhoneCall, 
@@ -20,6 +20,7 @@ import {
   Settings,
   ExternalLink
 } from "lucide-react";
+import { aiApi } from "@/lib/api";
 
 export default function CallAssistant() {
   const { toast } = useToast();
@@ -27,6 +28,11 @@ export default function CallAssistant() {
   const [isCallActive, setIsCallActive] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isOnHold, setIsOnHold] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiReply, setAiReply] = useState<string>('');
+  const [isAsking, setIsAsking] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const streamRef = useRef<EventSource | null>(null);
 
   const handleMakeCall = () => {
     if (!phoneNumber) {
@@ -69,6 +75,55 @@ export default function CallAssistant() {
   const openTelnyxDashboard = () => {
     window.open('https://portal.telnyx.com', '_blank');
   };
+
+  const handleAskAI = async () => {
+    if (!aiPrompt.trim()) return;
+    setIsAsking(true);
+    setAiReply('');
+    try {
+      const { data } = await aiApi.ask(aiPrompt);
+      setAiReply(data?.reply || '');
+    } catch (e) {
+      toast({ title: 'AI error', description: 'Failed to get AI response', variant: 'destructive' });
+    } finally {
+      setIsAsking(false);
+    }
+  };
+
+  const handleStreamAI = () => {
+    if (isStreaming) {
+      streamRef.current?.close();
+      setIsStreaming(false);
+      return;
+    }
+    setAiReply('');
+    const url = aiApi.streamUrl();
+    const es = new EventSource(url, { withCredentials: false });
+    streamRef.current = es;
+    setIsStreaming(true);
+    es.onmessage = (ev) => {
+      try {
+        const payload = JSON.parse(ev.data);
+        if (payload?.token) setAiReply((prev) => prev + payload.token);
+        if (payload?.done) {
+          es.close();
+          setIsStreaming(false);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    es.addEventListener('end', () => {
+      es.close();
+      setIsStreaming(false);
+    });
+    es.onerror = () => {
+      es.close();
+      setIsStreaming(false);
+    };
+  };
+
+  useEffect(() => () => { streamRef.current?.close(); }, []);
 
   return (
     <DashboardLayout>
@@ -169,6 +224,7 @@ export default function CallAssistant() {
             <TabsTrigger value="calls">Call History</TabsTrigger>
             <TabsTrigger value="live">Live Calls</TabsTrigger>
             <TabsTrigger value="recordings">Recordings</TabsTrigger>
+            <TabsTrigger value="assistant">AI Assistant</TabsTrigger>
           </TabsList>
 
           <TabsContent value="calls">
@@ -270,6 +326,34 @@ export default function CallAssistant() {
                     <Settings className="h-4 w-4 mr-2" />
                     Configure Recording Settings
                   </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="assistant">
+            <Card>
+              <CardHeader>
+                <CardTitle>AI Assistant</CardTitle>
+                <CardDescription>Send prompts to backend `/api/ai/ask` or stream tokens</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <div>
+                    <Label htmlFor="ai-prompt">Prompt</Label>
+                    <Input id="ai-prompt" value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} placeholder="Ask the assistant..." />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button onClick={handleAskAI} disabled={isAsking}>
+                      {isAsking ? 'Asking…' : 'Ask AI'}
+                    </Button>
+                    <Button variant={isStreaming ? 'destructive' : 'outline'} onClick={handleStreamAI}>
+                      {isStreaming ? 'Stop Stream' : 'Stream Reply'}
+                    </Button>
+                  </div>
+                  <div className="p-3 rounded-md border bg-muted/30 min-h-[80px] whitespace-pre-wrap">
+                    {aiReply || 'AI reply will appear here'}
+                  </div>
                 </div>
               </CardContent>
             </Card>

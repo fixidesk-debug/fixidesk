@@ -15,10 +15,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RoleDashboard } from "@/components/dashboard/role-dashboard";
 import { Link } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useI18n } from "@/lib/i18n";
+import { analyticsApi } from "@/lib/api";
 
 interface DashboardStats {
   active_tickets: number;
@@ -66,16 +67,7 @@ export default function Dashboard() {
     loading 
   });
 
-  useEffect(() => {
-    if (user) {
-      console.log('Dashboard: User found, loading dashboard data');
-      loadDashboardData();
-    } else {
-      console.log('Dashboard: No user found');
-    }
-  }, [user]);
-
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     try {
       await Promise.all([
         loadStats(),
@@ -87,31 +79,53 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    if (user) {
+      console.log('Dashboard: User found, loading dashboard data');
+      loadDashboardData();
+      // Auto-refresh every 30 seconds
+      const id = setInterval(() => {
+        loadDashboardData();
+      }, 30000);
+      return () => clearInterval(id);
+    } else {
+      console.log('Dashboard: No user found');
+    }
+  }, [user, loadDashboardData]);
 
   const loadStats = async () => {
     try {
-      const { data, error } = await supabase.rpc('get_dashboard_stats', {
-        user_id: user?.id
-      });
-      
-      if (data && !error) {
-        setStats(data);
+      // Prefer backend aggregator
+      const { data } = await analyticsApi.overview();
+      if (data) {
+        setStats({
+          active_tickets: data.tickets_total ?? 0,
+          resolved_today: data.resolved_today ?? 0,
+          avg_response_time: data.avg_response_time ?? '0m',
+          satisfaction_rate: data.satisfaction_rate ?? 0,
+          ticket_change: '+0%',
+          resolved_change: '+0%',
+          response_change: '0%',
+          satisfaction_change: '+0%'
+        });
+        return;
       }
     } catch (error) {
       console.error('Error loading stats:', error);
-      // Fallback to default stats if RPC fails
-      setStats({
-        active_tickets: 0,
-        resolved_today: 0,
-        avg_response_time: '0m',
-        satisfaction_rate: 0,
-        ticket_change: '+0%',
-        resolved_change: '+0%',
-        response_change: '0%',
-        satisfaction_change: '+0%'
-      });
     }
+    // Ultimate fallback defaults
+    setStats({
+      active_tickets: 0,
+      resolved_today: 0,
+      avg_response_time: '0m',
+      satisfaction_rate: 0,
+      ticket_change: '+0%',
+      resolved_change: '+0%',
+      response_change: '0%',
+      satisfaction_change: '+0%'
+    });
   };
 
   const loadRecentActivity = async () => {

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { 
   Zap, 
   Play, 
@@ -21,11 +21,31 @@ import {
   CheckCircle,
   AlertTriangle
 } from "lucide-react";
+import { automationsApi } from "@/lib/api";
 
 export default function Automations() {
   const { toast } = useToast();
   const [newWorkflow, setNewWorkflow] = useState({ name: '', description: '', trigger: '' });
   const [isCreating, setIsCreating] = useState(false);
+  const [flows, setFlows] = useState<any[]>([]);
+  const [executions, setExecutions] = useState<any[]>([]);
+
+  const loadAutomations = async () => {
+    try {
+      const [flowsRes, execRes] = await Promise.all([
+        automationsApi.listFlows(),
+        automationsApi.listExecutions(),
+      ]);
+      setFlows(Array.isArray(flowsRes.data) ? flowsRes.data : flowsRes.data?.data || []);
+      setExecutions(Array.isArray(execRes.data) ? execRes.data : execRes.data?.data || []);
+    } catch (e) {
+      toast({ title: 'Activepieces unavailable', description: 'Could not fetch flows/executions.', variant: 'destructive' });
+    }
+  };
+
+  useEffect(() => {
+    loadAutomations();
+  }, []);
 
   const handleCreateWorkflow = () => {
     if (!newWorkflow.name || !newWorkflow.trigger) {
@@ -50,6 +70,26 @@ export default function Automations() {
 
   const openAutomationPlatform = () => {
     window.open(import.meta.env.VITE_AUTOMATION_URL || 'http://localhost:5678', '_blank');
+  };
+
+  const handleStartFlow = async (id: string) => {
+    try {
+      await automationsApi.startFlow(id);
+      toast({ title: 'Flow started', description: `Flow ${id} started.` });
+      loadAutomations();
+    } catch {
+      toast({ title: 'Failed to start', description: 'Could not start flow.', variant: 'destructive' });
+    }
+  };
+
+  const handleStopFlow = async (id: string) => {
+    try {
+      await automationsApi.stopFlow(id);
+      toast({ title: 'Flow stopped', description: `Flow ${id} stopped.` });
+      loadAutomations();
+    } catch {
+      toast({ title: 'Failed to stop', description: 'Could not stop flow.', variant: 'destructive' });
+    }
   };
 
   return (
@@ -131,20 +171,40 @@ export default function Automations() {
                 <CardDescription>Manage your automated workflows</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="text-center py-12">
-                  <Zap className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-medium mb-2">No workflows created</h3>
-                  <p className="text-muted-foreground mb-4">
-                    Create your first automation workflow to streamline your processes
-                  </p>
-                  <div className="flex gap-2 justify-center">
-
-                    <Button variant="outline" onClick={openAutomationPlatform}>
-                      <ExternalLink className="h-4 w-4 mr-2" />
-                      Open Automation Platform
-                    </Button>
+                {flows.length > 0 ? (
+                  <div className="space-y-3">
+                    {flows.map((f: any) => (
+                      <div key={f.id} className="flex items-center justify-between p-3 border rounded-md">
+                        <div>
+                          <div className="font-medium">{f.displayName || f.name || f.id}</div>
+                          <div className="text-xs text-muted-foreground">{f.id}</div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button size="sm" variant="outline" onClick={() => handleStartFlow(f.id)}>
+                            <Play className="h-4 w-4 mr-1" /> Start
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => handleStopFlow(f.id)}>
+                            <Pause className="h-4 w-4 mr-1" /> Stop
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                </div>
+                ) : (
+                  <div className="text-center py-12">
+                    <Zap className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                    <h3 className="text-lg font-medium mb-2">No workflows found</h3>
+                    <p className="text-muted-foreground mb-4">
+                      Create your first automation workflow to streamline your processes
+                    </p>
+                    <div className="flex gap-2 justify-center">
+                      <Button variant="outline" onClick={openAutomationPlatform}>
+                        <ExternalLink className="h-4 w-4 mr-2" />
+                        Open Automation Platform
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -156,17 +216,31 @@ export default function Automations() {
                 <CardDescription>View workflow execution logs and results</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="text-center py-12">
-                  <Activity className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-medium mb-2">No executions yet</h3>
-                  <p className="text-muted-foreground mb-4">
-                    Workflow executions will appear here once you create and run automations
-                  </p>
-                  <Button variant="outline" onClick={openAutomationPlatform}>
-                    <ExternalLink className="h-4 w-4 mr-2" />
-                    View Automation Platform
-                  </Button>
-                </div>
+                {executions.length > 0 ? (
+                  <div className="space-y-3">
+                    {executions.map((ex: any) => (
+                      <div key={ex.id || ex.executionId} className="p-3 border rounded-md">
+                        <div className="flex items-center justify-between">
+                          <div className="font-medium">Execution {ex.id || ex.executionId}</div>
+                          <Badge variant="secondary">{ex.status || ex.state || 'unknown'}</Badge>
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">{ex.startedAt || ex.startTime || ''}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12">
+                    <Activity className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                    <h3 className="text-lg font-medium mb-2">No executions yet</h3>
+                    <p className="text-muted-foreground mb-4">
+                      Workflow executions will appear here once you create and run automations
+                    </p>
+                    <Button variant="outline" onClick={openAutomationPlatform}>
+                      <ExternalLink className="h-4 w-4 mr-2" />
+                      View Automation Platform
+                    </Button>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

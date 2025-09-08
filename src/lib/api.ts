@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { supabase } from '@/integrations/supabase/client';
 
 // API Configuration
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
@@ -10,11 +11,26 @@ export const api = axios.create({
   },
 });
 
-// Request interceptor to add auth token
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('auth_token');
+// Request interceptor to add Supabase JWT if available
+api.interceptors.request.use(async (config) => {
+  // Prefer explicit token if present
+  let token = localStorage.getItem('auth_token') || '';
+  try {
+    if (!token) {
+      const { data } = await supabase.auth.getSession();
+      token = data.session?.access_token || '';
+    }
+  } catch (e) {
+    // No session available; proceed without token
+  }
+
   if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+    const mergedHeaders = {
+      ...(config.headers || {}),
+      Authorization: `Bearer ${token}`,
+    } as unknown;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    config.headers = mergedHeaders as any;
   }
   return config;
 });
@@ -91,4 +107,19 @@ export const settingsApi = {
     updatePlan: (plan: string) =>
       api.post('/settings/billing/plan', { plan }),
   },
+};
+
+// AI API
+export const aiApi = {
+  ask: (prompt: string, context?: unknown) =>
+    api.post('/ai/ask', { prompt, context }),
+  streamUrl: () => `${API_BASE_URL}/ai/stream`,
+};
+
+// Automations (Activepieces) API
+export const automationsApi = {
+  listFlows: () => api.get('/automations/flows'),
+  startFlow: (id: string) => api.post(`/automations/flows/${id}/start`),
+  stopFlow: (id: string) => api.post(`/automations/flows/${id}/stop`),
+  listExecutions: () => api.get('/automations/executions'),
 };
