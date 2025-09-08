@@ -1,0 +1,286 @@
+services:
+  api:
+    build: ./api
+    container_name: fixidesk-api
+    env_file: ./.env
+    environment:
+      - supabaseUrl=${SUPABASE_URL}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET}
+    ports:
+      - "3217:8080"
+    depends_on:
+      - redis
+      - orchestrator
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  chatwoot-worker:
+    image: chatwoot/chatwoot:latest
+    container_name: chatwoot-worker
+    depends_on:
+      - chatwoot-db
+      - chatwoot-redis
+    environment:
+      POSTGRES_HOST: chatwoot-db
+      POSTGRES_USERNAME: ${CHATWOOT_DB_USER:-chatwoot}
+      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASS:-chatwootpass}
+      POSTGRES_DATABASE: ${CHATWOOT_DB_NAME:-chatwoot}
+      REDIS_URL: redis://chatwoot-redis:6379
+      SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE:-change_this_in_env}
+      RAILS_ENV: ${CHATWOOT_RAILS_ENV:-production}
+      FRONTEND_URL: ${CHATWOOT_FRONTEND_URL:-http://localhost:3005}
+    command: bundle exec sidekiq -C config/sidekiq.yml
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  orchestrator:
+    build: ./orchestrator
+    container_name: fixidesk-orchestrator
+    env_file: ./.env
+    ports:
+      - "8787:8787"
+    depends_on:
+      - redis
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8787/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  worker:
+    build: ./worker
+    container_name: fixidesk-worker
+    env_file: ./.env
+    environment:
+      - supabaseUrl=${SUPABASE_URL}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET}
+    depends_on:
+      - redis
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: fixidesk-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  chatwoot-db:
+    image: pgvector/pgvector:pg14
+    container_name: chatwoot-db
+    environment:
+      POSTGRES_DB: ${CHATWOOT_DB_NAME:-chatwoot}
+      POSTGRES_USER: ${CHATWOOT_DB_USER:-chatwoot}
+      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASS:-chatwootpass}
+    volumes:
+      - chatwoot-db-data:/var/lib/postgresql/data
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  chatwoot-redis:
+    image: redis:7-alpine
+    container_name: chatwoot-redis
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  chatwoot:
+    image: chatwoot/chatwoot:latest
+    container_name: chatwoot
+    depends_on:
+      - chatwoot-db
+      - chatwoot-redis
+    ports:
+      - "3005:3000"
+    environment:
+      POSTGRES_HOST: chatwoot-db
+      POSTGRES_USERNAME: ${CHATWOOT_DB_USER:-chatwoot}
+      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASS:-chatwootpass}
+      POSTGRES_DATABASE: ${CHATWOOT_DB_NAME:-chatwoot}
+      REDIS_URL: redis://chatwoot-redis:6379
+      SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE:-change_this_in_env}
+      RAILS_ENV: ${CHATWOOT_RAILS_ENV:-production}
+      FRONTEND_URL: ${CHATWOOT_FRONTEND_URL:-http://localhost:3005}
+    command: bundle exec rails s -b 0.0.0.0 -p 3000
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  espocrm-db:
+    image: mariadb:10.11
+    container_name: espocrm-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ESPOCRM_DB_ROOT_PASS:-rootpass}
+      MYSQL_DATABASE: ${ESPOCRM_DB_NAME:-espocrm}
+      MYSQL_USER: ${ESPOCRM_DB_USER:-espocrm}
+      MYSQL_PASSWORD: ${ESPOCRM_DB_PASS:-espopass}
+    volumes:
+      - espocrm-db-data:/var/lib/mysql
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  espocrm:
+    image: espocrm/espocrm:latest
+    container_name: espocrm
+    depends_on:
+      - espocrm-db
+    ports:
+      - "3002:80"
+    environment:
+      ESPOCRM_DATABASE_DRIVER: pdo_mysql
+      ESPOCRM_DATABASE_HOST: espocrm-db
+      ESPOCRM_DATABASE_NAME: ${ESPOCRM_DB_NAME:-espocrm}
+      ESPOCRM_DATABASE_USER: ${ESPOCRM_DB_USER:-espocrm}
+      ESPOCRM_DATABASE_PASSWORD: ${ESPOCRM_DB_PASS:-espopass}
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  mautic-db:
+    image: mariadb:10.11
+    container_name: mautic-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MAUTIC_DB_ROOT_PASS:-rootpass}
+      MYSQL_DATABASE: ${MAUTIC_DB_NAME:-mautic}
+      MYSQL_USER: ${MAUTIC_DB_USER:-mautic}
+      MYSQL_PASSWORD: ${MAUTIC_DB_PASS:-mauticpass}
+    volumes:
+      - mautic-db-data:/var/lib/mysql
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  mautic:
+    image: mautic/mautic:latest
+    container_name: mautic
+    depends_on:
+      - mautic-db
+    ports:
+      - "3003:80"
+    environment:
+      MAUTIC_DB_HOST: mautic-db
+      MAUTIC_DB_USER: ${MAUTIC_DB_USER:-mautic}
+      MAUTIC_DB_PASSWORD: ${MAUTIC_DB_PASS:-mauticpass}
+      MAUTIC_DB_NAME: ${MAUTIC_DB_NAME:-mautic}
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  activepieces-db:
+    image: postgres:14-alpine
+    container_name: activepieces-db
+    environment:
+      POSTGRES_DB: ${ACTIVEPIECES_DB_NAME:-activepieces}
+      POSTGRES_USER: ${ACTIVEPIECES_DB_USER:-activepieces}
+      POSTGRES_PASSWORD: ${ACTIVEPIECES_DB_PASS:-activepiecespass}
+    volumes:
+      - activepieces-db-data:/var/lib/postgresql/data
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  activepieces:
+    image: activepieces/activepieces:latest
+    container_name: activepieces
+    depends_on:
+      - activepieces-db
+      - redis
+    ports:
+      - "3004:80"
+    environment:
+      AP_POSTGRES_HOST: activepieces-db
+      AP_POSTGRES_PORT: 5432
+      AP_POSTGRES_USERNAME: ${ACTIVEPIECES_DB_USER:-activepieces}
+      AP_POSTGRES_PASSWORD: ${ACTIVEPIECES_DB_PASS:-activepiecespass}
+      AP_POSTGRES_DATABASE: ${ACTIVEPIECES_DB_NAME:-activepieces}
+      AP_REDIS_HOST: redis
+      AP_REDIS_PORT: 6379
+      AP_QUEUE_MODE: REDIS
+      AP_ENCRYPTION_KEY: ${AP_ENCRYPTION_KEY}
+      AP_JWT_SECRET: ${AP_JWT_SECRET}
+      AP_WEBHOOK_SECRET: ${AP_WEBHOOK_SECRET}
+      AP_FRONTEND_URL: ${AP_FRONTEND_URL:-http://localhost:3004}
+      AP_BACKEND_URL: ${AP_BACKEND_URL:-http://localhost:3004}
+      AP_ENVIRONMENT: ${AP_ENVIRONMENT:-production}
+      AP_TELEMETRY_ENABLED: ${AP_TELEMETRY_ENABLED:-false}
+      AP_LOG_LEVEL: ${AP_LOG_LEVEL:-debug}
+      AP_POSTGRES_SSL: false
+    command: ["npm", "run", "start:prod"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/api/v1/flags"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  activepieces-worker:
+    image: activepieces/activepieces:latest
+    container_name: activepieces-worker
+    depends_on:
+      - activepieces-db
+      - redis
+    environment:
+      AP_POSTGRES_HOST: activepieces-db
+      AP_POSTGRES_PORT: 5432
+      AP_POSTGRES_USERNAME: ${ACTIVEPIECES_DB_USER:-activepieces}
+      AP_POSTGRES_PASSWORD: ${ACTIVEPIECES_DB_PASS:-activepiecespass}
+      AP_POSTGRES_DATABASE: ${ACTIVEPIECES_DB_NAME:-activepieces}
+      AP_POSTGRES_SSL: false
+      AP_REDIS_HOST: redis
+      AP_REDIS_PORT: 6379
+      AP_QUEUE_MODE: REDIS
+      AP_ENCRYPTION_KEY: ${AP_ENCRYPTION_KEY}
+      AP_JWT_SECRET: ${AP_JWT_SECRET}
+      AP_WEBHOOK_SECRET: ${AP_WEBHOOK_SECRET}
+      AP_FRONTEND_URL: ${AP_FRONTEND_URL:-http://localhost:3004}
+      AP_BACKEND_URL: ${AP_BACKEND_URL:-http://localhost:3004}
+      AP_ENVIRONMENT: ${AP_ENVIRONMENT:-production}
+      AP_TELEMETRY_ENABLED: ${AP_TELEMETRY_ENABLED:-false}
+      AP_LOG_LEVEL: ${AP_LOG_LEVEL:-debug}
+    command: ["npm", "run", "start:worker"]
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  chatwoot-db-data:
+  espocrm-db-data:
+  mautic-db-data:
+  activepieces-db-data:
+
+networks:
+  fixidesk_net:
+    driver: bridge
