@@ -1,0 +1,44 @@
+[Unit]
+Description=FixiDesk API Server
+Documentation=https://github.com/fixidesk/fixidesk
+After=network.target postgresql.service redis.service
+Wants=postgresql.service redis.service
+
+[Service]
+Type=simple
+User=fixidesk
+Group=fixidesk
+WorkingDirectory=/opt/fixidesk
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/fixidesk/.env.production
+ExecStart=/usr/bin/node api/enhanced-server.js
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+StartLimitInterval=60s
+StartLimitBurst=3
+
+# Security settings
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/fixidesk /var/log/fixidesk /var/uploads/fixidesk /tmp
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+# Resource limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=fixidesk-api
+
+[Install]
+WantedBy=multi-user.target

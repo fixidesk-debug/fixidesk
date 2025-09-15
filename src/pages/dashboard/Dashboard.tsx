@@ -16,10 +16,9 @@ import { Button } from "@/components/ui/button";
 import { RoleDashboard } from "@/components/dashboard/role-dashboard";
 import { Link } from "react-router-dom";
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useI18n } from "@/lib/i18n";
-import { analyticsApi } from "@/lib/api";
+import { analyticsApi, dashboardApi } from "@/lib/api";
 
 interface DashboardStats {
   active_tickets: number;
@@ -130,37 +129,20 @@ export default function Dashboard() {
 
   const loadRecentActivity = async () => {
     try {
-      const { data, error } = await supabase
-        .from('recent_activities')
-        .select('*')
-        .eq('user_id', user?.id)
-        .order('created_at', { ascending: false })
-        .limit(4);
-      
-      if (data && !error) {
-        setActivities(data);
-      }
+      const { data } = await dashboardApi.recentActivity();
+      setActivities((data?.activities || []).slice(0, 4));
     } catch (error) {
       console.error('Error loading activities:', error);
-      // Fallback to empty activities if table doesn't exist
       setActivities([]);
     }
   };
 
   const loadTeamMembers = async () => {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('id, first_name, last_name, is_active, last_login')
-        .neq('id', user?.id)
-        .limit(3);
-      
-      if (data && !error) {
-        setTeamMembers(data);
-      }
+      const { data } = await dashboardApi.teamMembers();
+      setTeamMembers((data?.members || []).slice(0, 3));
     } catch (error) {
       console.error('Error loading team members:', error);
-      // Fallback to empty team members if table doesn't exist
       setTeamMembers([]);
     }
   };

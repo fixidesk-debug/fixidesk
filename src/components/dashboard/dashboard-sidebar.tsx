@@ -14,9 +14,9 @@ import {
   ChevronRight,
   Users,
   Mail,
-  Workflow,
   Shield,
   BookOpen,
+  Share2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -48,19 +48,14 @@ const getNavigationItems = (t: (key: string) => string) => [
     icon: Mail,
   },
   {
-    title: t("nav.automations"),
-    href: "/dashboard/automations",
-    icon: Workflow,
+    title: "AI Chats",
+    href: "/dashboard/ai-chats",
+    icon: MessageSquare,
   },
   {
     title: "AI Assistant",
-    href: "/dashboard/calls",
+    href: "/dashboard/ai-assistant",
     icon: Phone,
-  },
-  {
-    title: "AI Chat",
-    href: "/dashboard/chat",
-    icon: MessageSquare,
   },
   {
     title: "Knowledge Base",

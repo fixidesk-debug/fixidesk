@@ -1,0 +1,116 @@
+# Global options: enable automatic HTTPS for production domains
+{
+    # Only disable auto HTTPS for local development
+    auto_https disable_redirects
+}
+
+# Local development configuration
+:80 {
+	# Serve frontend from dist directory (mounted at /srv via docker-compose)
+	root * /srv
+	file_server
+
+	# Handle SPA routing - serve index.html for all non-file requests
+	try_files {path} {path}/ /index.html
+
+	# API proxy
+	handle /api/* {
+		# API container listens on 8080 internally
+		reverse_proxy fixidesk-api:8080
+	}
+
+	# AI orchestrator proxy
+	handle /ai/* {
+		# Orchestrator container exposes 8787
+		reverse_proxy fixidesk-orchestrator:8787
+	}
+
+	# WebSocket support for AI orchestrator
+	handle /ws {
+		reverse_proxy fixidesk-orchestrator:8787
+	}
+
+	# Restrict webhook endpoints to allowlisted IPs (adjust ranges)
+	@webhooks path /webhooks/*
+	@allowips remote_ip 52.0.0.0/8 34.0.0.0/8 3.0.0.0/8
+	handle @webhooks {
+		handle @allowips {
+			reverse_proxy fixidesk-api:8080
+		}
+		respond 403
+	}
+
+	# Security headers
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		X-XSS-Protection "1; mode=block"
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' https: ws:; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+		Permissions-Policy "geolocation=(), microphone=(), camera()"
+	}
+}
+
+# Production configuration with Cloudflare
+fixidesk.help, www.fixidesk.help {
+	# Serve frontend from dist directory (mounted at /srv via docker-compose)
+	root * /srv
+	file_server
+
+	# Handle SPA routing - serve index.html for all non-file requests
+	try_files {path} {path}/ /index.html
+
+	# API proxy
+	handle /api/* {
+		# API container listens on 8080 internally
+		reverse_proxy fixidesk-api:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# AI orchestrator proxy
+	handle /ai/* {
+		# Orchestrator container exposes 8787
+		reverse_proxy fixidesk-orchestrator:8787 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# WebSocket support for AI orchestrator
+	handle /ws {
+		reverse_proxy fixidesk-orchestrator:8787 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Restrict webhook endpoints to allowlisted IPs (adjust ranges)
+	@webhooks path /webhooks/*
+	@allowips remote_ip 52.0.0.0/8 34.0.0.0/8 3.0.0.0/8
+	handle @webhooks {
+		handle @allowips {
+			reverse_proxy fixidesk-api:8080 {
+				header_up X-Real-IP {remote_host}
+				header_up X-Forwarded-For {remote_host}
+				header_up X-Forwarded-Proto {scheme}
+			}
+		}
+		respond 403
+	}
+
+	# Security headers for production
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		X-XSS-Protection "1; mode=block"
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' https: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+		Permissions-Policy "geolocation=(), microphone=(), camera()"
+	}
+}

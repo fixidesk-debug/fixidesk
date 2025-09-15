@@ -80,7 +80,7 @@ export default function Billing() {
   const { t } = useI18n();
 
   // Temporary disable
-  const isDisabled = true;
+  const isDisabled = false;
 
   useEffect(() => {
     // choose default plan from permissions if present
@@ -208,9 +208,20 @@ export default function Billing() {
               <Label htmlFor="coupon">Coupon Code (optional)</Label>
               <Input id="coupon" value={coupon} onChange={(e) => setCoupon(e.target.value)} placeholder="Enter coupon" />
             </div>
-            <Button onClick={handleActivate} disabled={processing}>
-              {processing ? 'Activating…' : 'Activate Subscription'}
-            </Button>
+            <div className="flex items-center gap-3">
+              <Button onClick={handleActivate} disabled={processing}>
+                {processing ? 'Activating…' : 'Activate Subscription'}
+              </Button>
+              <Button variant="outline" onClick={async () => {
+                try {
+                  const resp = await fetch('/api/billing/usage', { credentials: 'include' });
+                  const data = await resp.json();
+                  toast({ title: 'Current Usage', description: JSON.stringify(data.meters) });
+                } catch (e) {
+                  toast({ title: 'Failed to load usage', variant: 'destructive' });
+                }
+              }}>View Usage</Button>
+            </div>
           </CardContent>
         </Card>
       </div>

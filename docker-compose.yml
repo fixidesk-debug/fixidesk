@@ -1,242 +1,169 @@
 services:
   api:
-    build: ./api
+    build: 
+      context: ./api
+      dockerfile: Dockerfile
     container_name: fixidesk-api
     env_file: ./.env
     environment:
-      - supabaseUrl=${SUPABASE_URL}
-      - SUPABASE_URL=${SUPABASE_URL}
-      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
-      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET}
+      - NODE_ENV=production
+      - DATABASE_SERVICE_URL=postgresql://fixidesk:fixidesk123@postgres:5432/fixidesk
+      - AUTOMATION_SERVICE_URL=http://automation-service:3001
+      - AI_ORCHESTRATOR_URL=http://ai-orchestrator:8888
     ports:
-      - "3217:8080"
+      - "3217:3217"
     depends_on:
-      - redis
-      - orchestrator
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-orchestrator:
+        condition: service_healthy
+      automation-service:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      test: ["CMD", "wget", "-qO-", "http://localhost:3217/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
     networks:
       - fixidesk_net
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
 
-  chatwoot-worker:
-    image: chatwoot/chatwoot:latest
-    container_name: chatwoot-worker
-    depends_on:
-      - chatwoot-db
-      - chatwoot-redis
-    environment:
-      POSTGRES_HOST: chatwoot-db
-      POSTGRES_USERNAME: ${CHATWOOT_DB_USER:-chatwoot}
-      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASS:-chatwootpass}
-      POSTGRES_DATABASE: ${CHATWOOT_DB_NAME:-chatwoot}
-      REDIS_URL: redis://chatwoot-redis:6379
-      SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE:-change_this_in_env}
-      RAILS_ENV: ${CHATWOOT_RAILS_ENV:-production}
-      FRONTEND_URL: ${CHATWOOT_FRONTEND_URL:-http://localhost:3005}
-    command: bundle exec sidekiq -C config/sidekiq.yml
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  orchestrator:
-    build: ./orchestrator
-    container_name: fixidesk-orchestrator
-    env_file: ./.env
+  caddy:
+    image: caddy:2
+    container_name: fixidesk-caddy
     ports:
-      - "8787:8787"
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./dist:/srv:ro
+      - caddy-data:/data
+      - caddy-config:/config
     depends_on:
-      - redis
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8787/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      - api
     networks:
       - fixidesk_net
     restart: unless-stopped
 
-  worker:
-    build: ./worker
-    container_name: fixidesk-worker
+  automation-service:
+    build:
+      context: ./automation-service
+      dockerfile: Dockerfile
+    container_name: fixidesk-automation-service
     env_file: ./.env
     environment:
-      - supabaseUrl=${SUPABASE_URL}
-      - SUPABASE_URL=${SUPABASE_URL}
-      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
-      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET}
-    depends_on:
-      - redis
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    container_name: fixidesk-redis
+      - NODE_ENV=production
+      - AUTOMATION_PORT=3001
+      - DATABASE_SERVICE_URL=postgresql://fixidesk:fixidesk123@postgres:5432/fixidesk
+      - API_SERVICE_URL=http://api:3217
+      - CHAT_SERVICE_URL=http://chat-service:3000
+      - CRM_SERVICE_URL=http://crm-service:8083
+      - MARKETING_SERVICE_URL=http://marketing-service:8084
     ports:
-      - "6379:6379"
-    volumes:
-      - redis-data:/data
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  chatwoot-db:
-    image: pgvector/pgvector:pg14
-    container_name: chatwoot-db
-    environment:
-      POSTGRES_DB: ${CHATWOOT_DB_NAME:-chatwoot}
-      POSTGRES_USER: ${CHATWOOT_DB_USER:-chatwoot}
-      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASS:-chatwootpass}
-    volumes:
-      - chatwoot-db-data:/var/lib/postgresql/data
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  chatwoot-redis:
-    image: redis:7-alpine
-    container_name: chatwoot-redis
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  chatwoot:
-    image: chatwoot/chatwoot:latest
-    container_name: chatwoot
+      - "3001:3001"
     depends_on:
-      - chatwoot-db
-      - chatwoot-redis
-    ports:
-      - "3005:3000"
-    environment:
-      POSTGRES_HOST: chatwoot-db
-      POSTGRES_USERNAME: ${CHATWOOT_DB_USER:-chatwoot}
-      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASS:-chatwootpass}
-      POSTGRES_DATABASE: ${CHATWOOT_DB_NAME:-chatwoot}
-      REDIS_URL: redis://chatwoot-redis:6379
-      SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE:-change_this_in_env}
-      RAILS_ENV: ${CHATWOOT_RAILS_ENV:-production}
-      FRONTEND_URL: ${CHATWOOT_FRONTEND_URL:-http://localhost:3005}
-    command: bundle exec rails s -b 0.0.0.0 -p 3000
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.3'
+        reservations:
+          memory: 128M
+          cpus: '0.15'
 
-  espocrm-db:
-    image: mariadb:10.11
-    container_name: espocrm-db
+  ai-orchestrator:
+    build:
+      context: ./ai-orchestrator
+      dockerfile: Dockerfile
+    container_name: fixidesk-ai-orchestrator
+    env_file: ./.env
     environment:
-      MYSQL_ROOT_PASSWORD: ${ESPOCRM_DB_ROOT_PASS:-rootpass}
-      MYSQL_DATABASE: ${ESPOCRM_DB_NAME:-espocrm}
-      MYSQL_USER: ${ESPOCRM_DB_USER:-espocrm}
-      MYSQL_PASSWORD: ${ESPOCRM_DB_PASS:-espopass}
-    volumes:
-      - espocrm-db-data:/var/lib/mysql
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  espocrm:
-    image: espocrm/espocrm:latest
-    container_name: espocrm
-    depends_on:
-      - espocrm-db
+      - NODE_ENV=production
+      - AI_PORT=8888
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_SERVICE_URL=postgresql://fixidesk:fixidesk123@postgres:5432/fixidesk
+      - CHAT_SERVICE_URL=http://chat-service:3000
+      - CRM_SERVICE_URL=http://crm-service:8083
+      - MARKETING_SERVICE_URL=http://marketing-service:8084
+      - AUTOMATION_SERVICE_URL=http://automation-service:3001
     ports:
-      - "3002:80"
-    environment:
-      ESPOCRM_DATABASE_DRIVER: pdo_mysql
-      ESPOCRM_DATABASE_HOST: espocrm-db
-      ESPOCRM_DATABASE_NAME: ${ESPOCRM_DB_NAME:-espocrm}
-      ESPOCRM_DATABASE_USER: ${ESPOCRM_DB_USER:-espocrm}
-      ESPOCRM_DATABASE_PASSWORD: ${ESPOCRM_DB_PASS:-espopass}
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  mautic-db:
-    image: mariadb:10.11
-    container_name: mautic-db
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MAUTIC_DB_ROOT_PASS:-rootpass}
-      MYSQL_DATABASE: ${MAUTIC_DB_NAME:-mautic}
-      MYSQL_USER: ${MAUTIC_DB_USER:-mautic}
-      MYSQL_PASSWORD: ${MAUTIC_DB_PASS:-mauticpass}
-    volumes:
-      - mautic-db-data:/var/lib/mysql
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  mautic:
-    image: mautic/mautic:latest
-    container_name: mautic
+      - "8888:8888"
     depends_on:
-      - mautic-db
-    ports:
-      - "3003:80"
-    environment:
-      MAUTIC_DB_HOST: mautic-db
-      MAUTIC_DB_USER: ${MAUTIC_DB_USER:-mautic}
-      MAUTIC_DB_PASSWORD: ${MAUTIC_DB_PASS:-mauticpass}
-      MAUTIC_DB_NAME: ${MAUTIC_DB_NAME:-mautic}
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      automation-service:
+        condition: service_healthy
+      chat-service:
+        condition: service_started
+      crm-service:
+        condition: service_started
+      marketing-service:
+        condition: service_started
     networks:
       - fixidesk_net
     restart: unless-stopped
-
-  activepieces-db:
-    image: postgres:14-alpine
-    container_name: activepieces-db
-    environment:
-      POSTGRES_DB: ${ACTIVEPIECES_DB_NAME:-activepieces}
-      POSTGRES_USER: ${ACTIVEPIECES_DB_USER:-activepieces}
-      POSTGRES_PASSWORD: ${ACTIVEPIECES_DB_PASS:-activepiecespass}
-    volumes:
-      - activepieces-db-data:/var/lib/postgresql/data
-    networks:
-      - fixidesk_net
-    restart: unless-stopped
-
-  activepieces:
-    image: activepieces/activepieces:latest
-    container_name: activepieces
-    depends_on:
-      - activepieces-db
-      - redis
-    ports:
-      - "3004:80"
-    environment:
-      AP_POSTGRES_HOST: activepieces-db
-      AP_POSTGRES_PORT: 5432
-      AP_POSTGRES_USERNAME: ${ACTIVEPIECES_DB_USER:-activepieces}
-      AP_POSTGRES_PASSWORD: ${ACTIVEPIECES_DB_PASS:-activepiecespass}
-      AP_POSTGRES_DATABASE: ${ACTIVEPIECES_DB_NAME:-activepieces}
-      AP_REDIS_HOST: redis
-      AP_REDIS_PORT: 6379
-      AP_QUEUE_MODE: REDIS
-      AP_ENCRYPTION_KEY: ${AP_ENCRYPTION_KEY}
-      AP_JWT_SECRET: ${AP_JWT_SECRET}
-      AP_WEBHOOK_SECRET: ${AP_WEBHOOK_SECRET}
-      AP_FRONTEND_URL: ${AP_FRONTEND_URL:-http://localhost:3004}
-      AP_BACKEND_URL: ${AP_BACKEND_URL:-http://localhost:3004}
-      AP_ENVIRONMENT: ${AP_ENVIRONMENT:-production}
-      AP_TELEMETRY_ENABLED: ${AP_TELEMETRY_ENABLED:-false}
-      AP_LOG_LEVEL: ${AP_LOG_LEVEL:-debug}
-      AP_POSTGRES_SSL: false
-    command: ["npm", "run", "start:prod"]
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/api/v1/flags"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8888/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.8'
+        reservations:
+          memory: 512M
+          cpus: '0.4'
+
+
+  # Main PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: fixidesk-postgres
+    environment:
+      - POSTGRES_DB=fixidesk
+      - POSTGRES_USER=fixidesk
+      - POSTGRES_PASSWORD=fixidesk123
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+      - POSTGRES_SHARED_PRELOAD_LIBRARIES=pg_stat_statements
+      - POSTGRES_MAX_CONNECTIONS=200
+      - POSTGRES_SHARED_BUFFERS=256MB
+      - POSTGRES_EFFECTIVE_CACHE_SIZE=1GB
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fixidesk -d fixidesk"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -244,42 +171,257 @@ services:
     networks:
       - fixidesk_net
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+        reservations:
+          memory: 512M
+          cpus: '0.25'
 
-  activepieces-worker:
-    image: activepieces/activepieces:latest
-    container_name: activepieces-worker
-    depends_on:
-      - activepieces-db
-      - redis
+  redis:
+    image: redis:7-alpine
+    container_name: fixidesk-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: >
+      redis-server 
+      --appendonly yes 
+      --maxmemory 256mb 
+      --maxmemory-policy allkeys-lru 
+      --save 900 1 
+      --save 300 10 
+      --save 60 10000
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - fixidesk_net
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.2'
+        reservations:
+          memory: 128M
+          cpus: '0.1'
+
+
+
+  chat-service:
+    build: ./chat-service
+    ports:
+      - "3000:3000"
     environment:
-      AP_POSTGRES_HOST: activepieces-db
-      AP_POSTGRES_PORT: 5432
-      AP_POSTGRES_USERNAME: ${ACTIVEPIECES_DB_USER:-activepieces}
-      AP_POSTGRES_PASSWORD: ${ACTIVEPIECES_DB_PASS:-activepiecespass}
-      AP_POSTGRES_DATABASE: ${ACTIVEPIECES_DB_NAME:-activepieces}
-      AP_POSTGRES_SSL: false
-      AP_REDIS_HOST: redis
-      AP_REDIS_PORT: 6379
-      AP_QUEUE_MODE: REDIS
-      AP_ENCRYPTION_KEY: ${AP_ENCRYPTION_KEY}
-      AP_JWT_SECRET: ${AP_JWT_SECRET}
-      AP_WEBHOOK_SECRET: ${AP_WEBHOOK_SECRET}
-      AP_FRONTEND_URL: ${AP_FRONTEND_URL:-http://localhost:3004}
-      AP_BACKEND_URL: ${AP_BACKEND_URL:-http://localhost:3004}
-      AP_ENVIRONMENT: ${AP_ENVIRONMENT:-production}
-      AP_TELEMETRY_ENABLED: ${AP_TELEMETRY_ENABLED:-false}
-      AP_LOG_LEVEL: ${AP_LOG_LEVEL:-debug}
-    command: ["npm", "run", "start:worker"]
+      - RAILS_ENV=production
+      - SECRET_KEY_BASE=${SECRET_KEY_BASE:-your-secret-key-base}
+      - POSTGRES_HOST=chat-postgres
+      - POSTGRES_USERNAME=chatwoot
+      - POSTGRES_PASSWORD=${CHAT_DB_PASSWORD:-chatwootpass123}
+      - POSTGRES_DATABASE=chatwoot
+      - REDIS_URL=redis://chat-redis:6379
+      - FRONTEND_URL=http://localhost:3000
+      - FORCE_SSL=false
+      - RAILS_LOG_TO_STDOUT=true
+      - USE_INBOX_AVATAR_FOR_BOT=true
+      - MAILER_SENDER_EMAIL=${SMTP_FROM:-noreply@fixidesk.help}
+      - SMTP_ADDRESS=${CHATWOOT_SMTP_HOST:-smtp-server}
+      - SMTP_PORT=${CHATWOOT_SMTP_PORT:-1025}
+      - SMTP_USERNAME=${CHATWOOT_SMTP_USER:-noreply@fixidesk.help}
+      - SMTP_PASSWORD=${CHATWOOT_SMTP_PASS:-FixiDesk2024!}
+      - SMTP_DOMAIN=${CHATWOOT_SMTP_DOMAIN:-fixidesk.help}
+      - SMTP_AUTHENTICATION=plain
+      - SMTP_ENABLE_STARTTLS_AUTO=true
+      - SMTP_TLS=true
+    depends_on:
+      - chat-postgres
+      - chat-redis
+      - smtp-server
+    volumes:
+      - chat_storage:/app/storage
     networks:
       - fixidesk_net
     restart: unless-stopped
 
+  chat-postgres:
+    image: postgres:14
+    environment:
+      - POSTGRES_DB=chatwoot
+      - POSTGRES_USER=chatwoot
+      - POSTGRES_PASSWORD=${CHAT_DB_PASSWORD:-chatwootpass123}
+      - POSTGRES_INITDB_ARGS=--auth-host=md5
+    volumes:
+      - chat_postgres_data:/var/lib/postgresql/data
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  chat-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - chat_redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - fixidesk_net
+
+  # CRM Service (EspoCRM Backend)
+  crm-service:
+    build: ./CRM
+    ports:
+      - "8083:80"
+    environment:
+      - ESPO_DATABASE_HOST=crm-database
+      - ESPO_DATABASE_NAME=espocrm
+      - ESPO_DATABASE_USER=espocrm
+      - ESPO_DATABASE_PASSWORD=${CRM_DB_PASSWORD:-crmpass123}
+      - ESPO_ADMIN_USERNAME=admin
+      - ESPO_ADMIN_PASSWORD=${CRM_ADMIN_PASSWORD:-admin123}
+      - ESPO_SITE_URL=http://localhost:8083
+      - ESPO_MULTI_TENANT=true
+      - ESPO_SMTP_SERVER=${CRM_SMTP_HOST:-smtp-server}
+      - ESPO_SMTP_PORT=${CRM_SMTP_PORT:-1025}
+      - ESPO_SMTP_USERNAME=${CRM_SMTP_USER:-noreply@fixidesk.help}
+      - ESPO_SMTP_PASSWORD=${CRM_SMTP_PASS:-FixiDesk2024!}
+      - ESPO_SMTP_SECURITY=${CRM_SMTP_SECURITY:-tls}
+      - ESPO_OUTBOUND_EMAIL_FROM_ADDRESS=${SMTP_FROM:-noreply@fixidesk.help}
+      - ESPO_OUTBOUND_EMAIL_FROM_NAME=${SMTP_FROM_NAME:-FixiDesk Support}
+    depends_on:
+      - crm-database
+      - smtp-server
+    volumes:
+      - crm-data:/var/www/html/data
+      - crm-custom:/var/www/html/custom
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  # CRM Database
+  crm-database:
+    image: postgres:15
+    environment:
+      - POSTGRES_DB=espocrm
+      - POSTGRES_USER=espocrm
+      - POSTGRES_PASSWORD=${CRM_DB_PASSWORD:-crmpass123}
+    volumes:
+      - crm-db-data:/var/lib/postgresql/data
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  # Marketing Service (Mautic Backend)
+  marketing-service:
+    build: ./marketing
+    ports:
+      - "8084:80"
+    environment:
+      - MAUTIC_DATABASE_HOST=marketing-database
+      - MAUTIC_DATABASE_NAME=mautic
+      - MAUTIC_DATABASE_USER=mautic
+      - MAUTIC_DATABASE_PASSWORD=${MARKETING_DB_PASSWORD:-mauticpass123}
+      - MAUTIC_ADMIN_USERNAME=admin
+      - MAUTIC_ADMIN_PASSWORD=${MARKETING_ADMIN_PASSWORD:-admin123}
+      - MAUTIC_SITE_URL=http://localhost:8084
+      - MAUTIC_MULTI_TENANT=true
+      - SYMFONY_ENV=prod
+      - MAILER_DSN=${MAILER_DSN:-smtp://smtp-server:1025}
+      - MAUTIC_MAILER_HOST=${MARKETING_SMTP_HOST:-smtp-server}
+      - MAUTIC_MAILER_PORT=${MARKETING_SMTP_PORT:-1025}
+      - MAUTIC_MAILER_USER=${MARKETING_SMTP_USER:-noreply@fixidesk.help}
+      - MAUTIC_MAILER_PASSWORD=${MARKETING_SMTP_PASS:-FixiDesk2024!}
+      - MAUTIC_MAILER_FROM_EMAIL=${SMTP_FROM:-noreply@fixidesk.help}
+      - MAUTIC_MAILER_FROM_NAME=${SMTP_FROM_NAME:-FixiDesk Support}
+    depends_on:
+      - marketing-database
+      - smtp-server
+    volumes:
+      - marketing-data:/var/www/html/var
+      - marketing-media:/var/www/html/media
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  # Marketing Database
+  marketing-database:
+    image: postgres:15
+    environment:
+      - POSTGRES_DB=mautic
+      - POSTGRES_USER=mautic
+      - POSTGRES_PASSWORD=${MARKETING_DB_PASSWORD:-mauticpass123}
+    volumes:
+      - marketing-db-data:/var/lib/postgresql/data
+    networks:
+      - fixidesk_net
+    restart: unless-stopped
+
+  # SMTP Server using MailHog for development
+  smtp-server:
+    image: mailhog/mailhog:latest
+    container_name: fixidesk-smtp
+    hostname: mail.fixidesk.help
+    restart: unless-stopped
+    networks:
+      - fixidesk_net
+    ports:
+      - "${SUBMISSION_PORT:-1025}:1025"  # SMTP port
+      - "8025:8025"  # Web UI port
+    environment:
+      - MH_HOSTNAME=mail.fixidesk.help
+      - MH_SMTP_BIND_ADDR=0.0.0.0:1025
+      - MH_API_BIND_ADDR=0.0.0.0:8025
+      - MH_UI_BIND_ADDR=0.0.0.0:8025
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8025"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # SMTP Authentication Database
+  smtp-auth:
+    image: postgres:15-alpine
+    container_name: fixidesk-smtp-auth
+    restart: unless-stopped
+    networks:
+      - fixidesk_net
+    environment:
+      - POSTGRES_DB=smtp_auth
+      - POSTGRES_USER=smtp_user
+      - POSTGRES_PASSWORD=${SMTP_AUTH_PASSWORD:-smtppass123}
+    volumes:
+      - smtp-auth-data:/var/lib/postgresql/data
+      - ./database/smtp-auth-init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smtp_user -d smtp_auth"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
 volumes:
-  redis-data:
-  chatwoot-db-data:
-  espocrm-db-data:
-  mautic-db-data:
-  activepieces-db-data:
+  postgres_data:
+  redis_data:
+  chat_storage:
+  chat_postgres_data:
+  chat_redis_data:
+  caddy-data:
+  caddy-config:
+  crm-data:
+  crm-custom:
+  crm-db-data:
+  marketing-data:
+  marketing-media:
+  marketing-db-data:
+  smtp-data:
+  smtp-logs:
+  smtp-auth-data:
 
 networks:
   fixidesk_net:

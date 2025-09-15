@@ -27,26 +27,19 @@ export function useProfile() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!user) {
-      console.log('useProfile: No user, clearing profile');
-      setProfile(null);
-      setLoading(false);
-      return;
-    }
-
-    console.log('useProfile: User found, fetching profile for:', user.id);
-    fetchProfile();
-  }, [user?.id]);
-
   const fetchProfile = useCallback(async () => {
+    if (!user?.id || loading) return;
+    
     try {
       console.log('useProfile: Starting profile fetch for user:', user?.id);
       setLoading(true);
+      setError(null);
+      
+      // Use a more specific query to avoid infinite recursion
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
-        .eq('id', user?.id)
+        .select('id, email, first_name, last_name, avatar_url, company_name, phone, role, created_at, updated_at')
+        .eq('id', user.id)
         .single();
 
       console.log('useProfile: Profile fetch result:', { hasData: !!data, hasError: !!error, error: error ? { code: (error as any).code, message: (error as any).message } : null });
@@ -153,6 +146,30 @@ export function useProfile() {
       setProfile(data as Profile);
     } catch (err: unknown) {
       const msg = (err as any)?.message || JSON.stringify(err);
+      const isRecursion = typeof (err as any)?.message === 'string' && (err as any).message.toLowerCase().includes('infinite recursion');
+      if (isRecursion) {
+        console.warn('useProfile: Infinite recursion detected in DB policy, using fallback profile');
+        const fallbackProfile: Profile = {
+          id: user?.id || '',
+          email: user?.email || '',
+          first_name: user?.user_metadata?.first_name || null,
+          last_name: user?.user_metadata?.last_name || null,
+          avatar_url: user?.user_metadata?.avatar_url || null,
+          company_name: null,
+          phone: null,
+          role: 'customer',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          organization_id: null,
+          permissions: null,
+          is_active: true,
+          two_factor_enabled: false,
+        };
+        setProfile(fallbackProfile);
+        setError(null);
+        setLoading(false);
+        return;
+      }
       console.error('useProfile: Error fetching profile:', msg);
       setError(typeof msg === 'string' ? msg : 'An error occurred');
       // Last-resort minimal profile if auth exists
@@ -178,7 +195,24 @@ export function useProfile() {
     } finally {
       setLoading(false);
     }
-  }, [user?.id, user?.email, user?.user_metadata]);
+  }, [user?.id, user?.email, user?.user_metadata, loading]);
+
+  useEffect(() => {
+    if (!user) {
+      console.log('useProfile: No user, clearing profile');
+      setProfile(null);
+      setLoading(false);
+      return;
+    }
+
+    // Skip profile fetch if already loading or if we already have a profile for this user
+    if (loading || (profile && profile.id === user.id)) {
+      return;
+    }
+
+    console.log('useProfile: User found, fetching profile for:', user.id);
+    fetchProfile();
+  }, [user, fetchProfile, loading, profile]);
 
   const updateProfile = async (updates: Partial<Profile>) => {
     if (!user) return { error: 'No user found' };
@@ -212,3 +246,4 @@ export function useProfile() {
     refetch: fetchProfile,
   };
 }
+

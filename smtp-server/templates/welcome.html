@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Welcome to FixiDesk</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f8fafc;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 40px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .logo {
+            font-size: 28px;
+            font-weight: bold;
+            color: #3b82f6;
+            margin-bottom: 10px;
+        }
+        .welcome-title {
+            color: #1f2937;
+            font-size: 24px;
+            margin-bottom: 20px;
+        }
+        .content {
+            margin-bottom: 30px;
+        }
+        .button {
+            display: inline-block;
+            background: #3b82f6;
+            color: white;
+            padding: 12px 24px;
+            text-decoration: none;
+            border-radius: 6px;
+            font-weight: 500;
+            margin: 20px 0;
+        }
+        .features {
+            background: #f8fafc;
+            padding: 20px;
+            border-radius: 6px;
+            margin: 20px 0;
+        }
+        .feature-item {
+            margin: 10px 0;
+            padding-left: 20px;
+            position: relative;
+        }
+        .feature-item:before {
+            content: "✓";
+            position: absolute;
+            left: 0;
+            color: #10b981;
+            font-weight: bold;
+        }
+        .footer {
+            text-align: center;
+            color: #6b7280;
+            font-size: 14px;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #e5e7eb;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="logo">FixiDesk</div>
+            <h1 class="welcome-title">Welcome to FixiDesk, {{name}}!</h1>
+        </div>
+        
+        <div class="content">
+            <p>Your account has been successfully created and you're now part of the FixiDesk community. We're excited to help you streamline your customer support operations.</p>
+            
+            <div class="features">
+                <h3>What you can do with FixiDesk:</h3>
+                <div class="feature-item">Manage support tickets efficiently</div>
+                <div class="feature-item">Engage with customers across multiple channels</div>
+                <div class="feature-item">Leverage AI-powered insights and automation</div>
+                <div class="feature-item">Track performance with advanced analytics</div>
+                <div class="feature-item">Integrate with your existing CRM and tools</div>
+            </div>
+            
+            <p>Ready to get started? Click the button below to log in to your account:</p>
+            
+            <div style="text-align: center;">
+                <a href="{{loginUrl}}" class="button">Access Your Dashboard</a>
+            </div>
+            
+            <p><strong>Your account details:</strong></p>
+            <ul>
+                <li>Email: {{email}}</li>
+                <li>Account created: {{timestamp}}</li>
+            </ul>
+            
+            <p>If you have any questions or need assistance, our support team is here to help. Simply reply to this email or contact us through your dashboard.</p>
+        </div>
+        
+        <div class="footer">
+            <p>© 2024 FixiDesk. All rights reserved.</p>
+            <p>This email was sent to {{email}}. If you didn't create this account, please contact our support team.</p>
+        </div>
+    </div>
+</body>
+</html>

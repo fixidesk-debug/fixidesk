@@ -1,0 +1,19 @@
+/* Progress bar styles for AI Assistant Page */
+.progress-bar[data-percentage] {
+  width: var(--percentage);
+}
+
+.confidence-bar[data-width] {
+  width: var(--width);
+}
+
+/* Set CSS custom properties dynamically */
+.progress-bar[data-percentage="45"] { --percentage: 45%; }
+.progress-bar[data-percentage="25"] { --percentage: 25%; }
+.progress-bar[data-percentage="22"] { --percentage: 22%; }
+.progress-bar[data-percentage="18"] { --percentage: 18%; }
+
+.confidence-bar[data-width="65"] { --width: 65%; }
+.confidence-bar[data-width="23"] { --width: 23%; }
+.confidence-bar[data-width="8"] { --width: 8%; }
+.confidence-bar[data-width="2"] { --width: 2%; }

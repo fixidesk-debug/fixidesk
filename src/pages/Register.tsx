@@ -63,9 +63,8 @@ export default function Register() {
           variant: "destructive",
         });
       } else {
-        // Success message is handled in AuthProvider
-        // Redirect directly to dashboard since email verification is disabled
-        navigate('/dashboard');
+        // Redirect to email verification page with user's email
+        navigate(`/email-verification?email=${encodeURIComponent(data.email)}`);
       }
     } catch (error) {
       toast({

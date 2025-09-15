@@ -1,0 +1,355 @@
+<?php
+
+namespace Mautic\CoreBundle\Tests\Unit\Helper;
+
+use Mautic\CoreBundle\Helper\InputHelper;
+use PHPUnit\Framework\Assert;
+use PHPUnit\Framework\TestCase;
+
+#[\PHPUnit\Framework\Attributes\CoversClass(InputHelper::class)]
+class InputHelperTest extends TestCase
+{
+    #[\PHPUnit\Framework\Attributes\TestDox('The html returns correct values')]
+    public function testHtmlFilter(): void
+    {
+        $outlookXML = '<!--[if gte mso 9]><xml>
+ <o:OfficeDocumentSettings>
+  <o:AllowPNG/>
+  <o:PixelsPerInch>96</o:PixelsPerInch>
+ </o:OfficeDocumentSettings>
+</xml><![endif]-->';
+        $html5Doctype            = '<!DOCTYPE html>';
+        $html5DoctypeWithContent = '<!DOCTYPE html>
+        <html>
+        </html>';
+        $html5DoctypeWithUnicodeContent = '<!DOCTYPE html>
+        <html>
+        <body>
+            <a href="https://m3.mautibox.com/3.x/media/images/testá.png">test with unicode</a>
+        </body>
+        </html>';
+        $xhtml1Doctype = '<!DOCTYPE html PUBLIC
+  "-//W3C//DTD XHTML 1.0 Transitional//EN"
+  "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">';
+        $cdata   = '<![CDATA[content]]>';
+        $script  = '<script>for (let i = 0; i < 10; i += 1) {console.log(i);}</script>';
+        $unicode = '<a href="https://m3.mautibox.com/3.x/media/images/testá.png">test with unicode</a>';
+
+        $samples = [
+            $outlookXML                             => $outlookXML,
+            $html5Doctype                           => $html5Doctype,
+            $html5DoctypeWithContent                => $html5DoctypeWithContent,
+            $html5DoctypeWithUnicodeContent         => $html5DoctypeWithUnicodeContent,
+            $xhtml1Doctype                          => $xhtml1Doctype,
+            $cdata                                  => $cdata,
+            $script                                 => $script,
+            $unicode                                => $unicode,
+            '<applet>content</applet>'              => 'content',
+            '<p>👍</p>'                             => '<p>👍</p>',
+        ];
+
+        foreach ($samples as $sample => $expected) {
+            $actual = InputHelper::html($sample);
+            $this->assertEquals($expected, $actual);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestDox('The email returns value without double period')]
+    public function testEmailFilterRemovesDoublePeriods(): void
+    {
+        $clean = InputHelper::email('john..doe@email.com');
+
+        $this->assertEquals('john..doe@email.com', $clean);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestDox('The email returns value without surrounding white spaces')]
+    public function testEmailFilterRemovesWhitespace(): void
+    {
+        $clean = InputHelper::email('    john.doe@email.com  ');
+
+        $this->assertEquals('john.doe@email.com', $clean);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestDox('The array is cleaned')]
+    public function testCleanArrayWithEmptyValue(): void
+    {
+        $this->assertEquals([], InputHelper::cleanArray(null));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestDox('The string is converted to an array')]
+    public function testCleanArrayWithStringValue(): void
+    {
+        $this->assertEquals(['kuk'], InputHelper::cleanArray('kuk'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestDox('Javascript is encoded')]
+    public function testCleanArrayWithJS(): void
+    {
+        $this->assertEquals(
+            ['&#60;script&#62;console.log(&#34;log me&#34;);&#60;/script&#62;'],
+            InputHelper::cleanArray(['<script>console.log("log me");</script>'])
+        );
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestDox('Test that filename handles some UTF8 chars')]
+    public function testFilename(): void
+    {
+        $this->assertSame(
+            '29nidji__dsfjhro85t784_fff.r.txt',
+            InputHelper::filename('29NIDJi  dsfjh(#*RO85T784šěí_áčýžěé+ěšéřářf/ff/./r.txt')
+        );
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestDox('Test that filename handles some UTF8 chars')]
+    public function testFilenameWithChangingDir(): void
+    {
+        $this->assertSame(
+            '29nidji__dsfjhro85t784_fff..r',
+            InputHelper::filename('../29NIDJi  dsfjh(#*RO85T784šěí_áčýžěé+ěšéřářf/ff/../r')
+        );
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestDox('Test filename with extension')]
+    public function testFilenameWithExtension(): void
+    {
+        $this->assertSame(
+            '29nidji__dsfjhro85t784.txt',
+            InputHelper::filename('29NIDJi  dsfjh(#*RO85T784šěíáčýžěé+ěšéřář', 'txt')
+        );
+    }
+
+    public function testTransliterate(): void
+    {
+        $tests = [
+            'custom test' => 'custom test',
+            'čusťom test' => 'custom test',
+            null          => '',
+        ];
+        foreach ($tests as $input=>$expected) {
+            $this->assertEquals(InputHelper::transliterate($input), $expected);
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('urlProvider')]
+    public function testUrlSanitization(string $inputUrl, string $outputUrl, string $message, bool $ignoreFragment = false): void
+    {
+        $cleanedUrl = InputHelper::url($inputUrl, false, null, null, [], $ignoreFragment);
+
+        Assert::assertEquals($cleanedUrl, $outputUrl);
+    }
+
+    public static function urlProvider(): iterable
+    {
+        yield [
+            'https://www.mautic.org/somewhere/something?foo=bar#abc123',
+            'https://www.mautic.org/somewhere/something?foo=bar#abc123',
+            'A valid URL is reconstructed as expected.',
+        ];
+
+        yield [
+            '<img src="hello.png" />',
+            '&#60;imgsrc=&#34;hello.png&#34;/&#62;',
+            'A non-URL is simply cleaned.',
+        ];
+
+        yield [
+            'foo://www.mautic.org',
+            'http://www.mautic.org',
+            'A disallowed protocol is changed to the default (http).',
+        ];
+
+        // user and password are included
+        yield [
+            'http://user:password@www.mautic.org',
+            'http://user:password@www.mautic.org',
+            'User and password are included in the URL.',
+        ];
+
+        // PHP 7.3.26 changed behavior for this type of URL but in either case, the <img> tag is sanitized
+        $sanitizedUrl = (\version_compare(PHP_VERSION, '7.3.26', '>=')) ?
+            'http://&#60;img&#62;:&#60;img&#62;@www.mautic.org' :
+            'http://:@www.mautic.org';
+        yield [
+            'http://<img>:<img>@www.mautic.org',
+            $sanitizedUrl,
+            'User and password have tags stripped.',
+        ];
+
+        yield [
+            'http://<img/src="doesnotexist.jpg">',
+            'http://&#60;img/src=&#34;doesnotexist.jpg&#34;&#62;',
+            'Host is cleaned and tags are stripped.',
+        ];
+
+        yield [
+            'http://www.mautic.org:8080/path',
+            'http://www.mautic.org:8080/path',
+            'Port is included in the URL.',
+        ];
+
+        yield [
+            'http://www.mautic.org/abc<img/src="doesnotexist.jpg">123',
+            'http://www.mautic.org/abc123',
+            'Path has tags stripped.',
+        ];
+
+        yield [
+            'http://www.mautic.org?<foo>=bar',
+            'http://www.mautic.org?%3Cfoo%3E=bar',
+            'Query keys are urlencoded.',
+        ];
+
+        yield [
+            'http://www.mautic.org?%3Cfoo%3E=<bar>',
+            'http://www.mautic.org?%3Cfoo%3E=%3Cbar%3E',
+            'Query values are urlencoded.',
+        ];
+
+        yield [
+            'http://www.mautic.org#<img/src="doesnotexist.jpg">',
+            'http://www.mautic.org#',
+            'Fragment is cleaned and tags are stripped.',
+        ];
+
+        yield [
+            'http://www.mautic.org#%3Cimg%2Fsrc%3D%22doesnotexist.jpg%22%3E',
+            'http://www.mautic.org#%3Cimg%2Fsrc%3D%22doesnotexist.jpg%22%3E',
+            'Fragment is cleaned and tags are stripped.',
+        ];
+
+        yield [
+            'http://www.mautic.org#abc<img/src="doesnotexist.jpg">123',
+            'http://www.mautic.org#abc123',
+            'Fragment is cleaned and tags are stripped.',
+        ];
+
+        yield [
+            'http://www.mautic.org#abc123',
+            'http://www.mautic.org',
+            'Fragment is removed when ignoreFragment is true.',
+            true,
+        ];
+
+        yield [
+            'http://example.com/?q=this%20has%20spaces',
+            'http://example.com/?q=this%20has%20spaces',
+            '%20 Spaces are not encoded to +.',
+        ];
+
+        yield [
+            'http://example.com/?q=this+has+spaces',
+            'http://example.com/?q=this%20has%20spaces',
+            '+ spaces are encoded to %20',
+        ];
+
+        yield [
+            'http://example.com/?q=this+has+spaces&foo=~bar',
+            'http://example.com/?q=this%20has%20spaces&foo=~bar',
+            'The tilde character should not be encoded',
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('filenameProvider')]
+    public function testFilenameSanitization(string $inputFilename, string $outputFilename): void
+    {
+        $cleanedUrl = InputHelper::transliterateFilename($inputFilename);
+
+        Assert::assertEquals($cleanedUrl, $outputFilename);
+    }
+
+    /**
+     * @return iterable<array<string>>
+     */
+    public static function filenameProvider(): iterable
+    {
+        yield [
+            'dirname',
+            'dirname',
+        ];
+
+        yield [
+            'file.png',
+            'file.png',
+        ];
+
+        yield [
+            'dirname with space',
+            'dirname-with-space',
+        ];
+
+        yield [
+            'filename with space.png',
+            'filename-with-space.png',
+        ];
+
+        yield [
+            'directory with čšťĺé',
+            'directory-with-cstle',
+        ];
+
+        yield [
+            'filename with čšťĺé.png',
+            'filename-with-cstle.png',
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('minifyHTMLProvider')]
+    public function testMinifyHTML(string $html, string $expected): void
+    {
+        $this->assertEquals($expected, InputHelper::minifyHTML($html));
+    }
+
+    /**
+     * @return array<array<string>>
+     */
+    public static function minifyHTMLProvider(): array
+    {
+        return [
+            // Test with a simple HTML string with no whitespace
+            ['<p>Hello World</p>', '<p>Hello World</p>'],
+            // Test with an HTML string with multiple spaces between tags
+            ['<p>    Hello World    </p>', '<p>Hello World</p>'],
+            // Test with an HTML string with multiple newlines between tags
+            ["<p>\n\nHello World\n\n</p>", '<p>Hello World</p>'],
+            // Test with an HTML string with inline CSS
+            ['<p style="color: red;">Hello World</p>', '<p style="color:red;">Hello World</p>'],
+            // Test with an empty HTML string
+            ['', ''],
+            // Test with an HTML string with multiple attributes
+            ['<p class="big" id="title">Hello World</p>', '<p class="big" id="title">Hello World</p>'],
+            // Test with an HTML string with multiple same tag
+            ['<p>Hello World</p><p>Hello World</p>', '<p>Hello World</p><p>Hello World</p>'],
+            // Test with an HTML string with multiple same tag but with different attributes
+            ['<p class="big">Hello World</p><p class="small">Hello World</p>', '<p class="big">Hello World</p><p class="small">Hello World</p>'],
+            [file_get_contents(__DIR__.'/resource/email/email-no-minify.html'), file_get_contents(__DIR__.'/resource/email/email-minify.html')],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('underscoreProvider')]
+    public function testUndersore(mixed $provided, mixed $expected): void
+    {
+        $this->assertSame($expected, InputHelper::_($provided));
+    }
+
+    /**
+     * @return mixed[]
+     */
+    public static function underscoreProvider(): array
+    {
+        return [
+            ['hello', 'hello'],
+            [null, null],
+            [false, ''],
+            [true, '1'],
+            [0, '0'],
+            [10, '10'],
+            [[null], [null]],
+            [[0], ['0']],
+            [[false], ['']],
+            [[true], ['1']],
+            [[null, 'hello'], [null, 'hello']],
+            [[null, 3], [null, '3']],
+            [[[null]], [[null]]],
+        ];
+    }
+}

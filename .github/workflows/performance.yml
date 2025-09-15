@@ -1,0 +1,350 @@
+name: Performance Testing
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # Run performance tests weekly on Sundays at 3 AM UTC
+    - cron: '0 3 * * 0'
+
+env:
+  NODE_VERSION: '18'
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  # Frontend performance testing
+  frontend-performance:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        cache-dependency-path: './engage360/frontend/package-lock.json'
+    
+    - name: Install dependencies
+      working-directory: ./engage360/frontend
+      run: npm ci
+    
+    - name: Build application
+      working-directory: ./engage360/frontend
+      run: npm run build
+      env:
+        NEXT_PUBLIC_API_URL: http://localhost:8001
+        NEXT_PUBLIC_WEBSOCKET_URL: ws://localhost:8001
+    
+    - name: Install Lighthouse CI
+      run: npm install -g @lhci/cli@0.12.x
+    
+    - name: Start application
+      working-directory: ./engage360/frontend
+      run: |
+        npm start &
+        sleep 30
+    
+    - name: Run Lighthouse CI
+      run: |
+        lhci autorun
+      env:
+        LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
+    
+    - name: Upload Lighthouse results
+      uses: actions/upload-artifact@v4
+      with:
+        name: lighthouse-results
+        path: .lighthouseci
+        retention-days: 30
+
+  # Backend performance testing
+  backend-performance:
+    runs-on: ubuntu-latest
+    
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: engage360_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+      
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+    
+    - name: Install dependencies
+      working-directory: ./engage360/backend
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install locust
+    
+    - name: Run database migrations
+      working-directory: ./engage360/backend
+      run: alembic upgrade head
+      env:
+        DATABASE_URL: postgresql://postgres:postgres@localhost:5432/engage360_test
+    
+    - name: Start backend server
+      working-directory: ./engage360/backend
+      run: |
+        uvicorn app.main:app --host 0.0.0.0 --port 8001 &
+        sleep 10
+      env:
+        DATABASE_URL: postgresql://postgres:postgres@localhost:5432/engage360_test
+        REDIS_URL: redis://localhost:6379
+        JWT_SECRET_KEY: test-secret-key
+        ENVIRONMENT: test
+    
+    - name: Create Locust test file
+      run: |
+        cat > locustfile.py << 'EOF'
+        from locust import HttpUser, task, between
+        import json
+        
+        class EngageUser(HttpUser):
+            wait_time = between(1, 3)
+            
+            def on_start(self):
+                # Login and get token
+                response = self.client.post("/auth/login", json={
+                    "email": "test@example.com",
+                    "password": "testpassword"
+                })
+                if response.status_code == 200:
+                    self.token = response.json().get("access_token")
+                    self.client.headers.update({"Authorization": f"Bearer {self.token}"})
+            
+            @task(3)
+            def get_conversations(self):
+                self.client.get("/conversations")
+            
+            @task(2)
+            def get_contacts(self):
+                self.client.get("/contacts")
+            
+            @task(1)
+            def get_analytics(self):
+                self.client.get("/analytics/overview")
+            
+            @task(1)
+            def send_message(self):
+                self.client.post("/conversations/1/messages", json={
+                    "content": "Test message",
+                    "type": "text"
+                })
+        EOF
+    
+    - name: Run load tests
+      run: |
+        locust -f locustfile.py --headless --users 50 --spawn-rate 5 --run-time 2m --host http://localhost:8001 --html performance-report.html --csv performance-results
+    
+    - name: Upload performance results
+      uses: actions/upload-artifact@v4
+      with:
+        name: backend-performance-results
+        path: |
+          performance-report.html
+          performance-results*.csv
+        retention-days: 30
+
+  # Database performance testing
+  database-performance:
+    runs-on: ubuntu-latest
+    
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: engage360_perf
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+    
+    - name: Install dependencies
+      working-directory: ./engage360/backend
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pgbench
+    
+    - name: Run database migrations
+      working-directory: ./engage360/backend
+      run: alembic upgrade head
+      env:
+        DATABASE_URL: postgresql://postgres:postgres@localhost:5432/engage360_perf
+    
+    - name: Create performance test data
+      run: |
+        cat > create_test_data.py << 'EOF'
+        import asyncio
+        import asyncpg
+        from faker import Faker
+        import random
+        from datetime import datetime, timedelta
+        
+        fake = Faker()
+        
+        async def create_test_data():
+            conn = await asyncpg.connect("postgresql://postgres:postgres@localhost:5432/engage360_perf")
+            
+            # Create test users
+            for i in range(100):
+                await conn.execute("""
+                    INSERT INTO users (id, email, name, created_at) 
+                    VALUES ($1, $2, $3, $4)
+                    ON CONFLICT DO NOTHING
+                """, f"user_{i}", f"user_{i}@example.com", fake.name(), datetime.utcnow())
+            
+            # Create test contacts
+            for i in range(1000):
+                await conn.execute("""
+                    INSERT INTO contacts (id, email, name, phone, created_at) 
+                    VALUES ($1, $2, $3, $4, $5)
+                    ON CONFLICT DO NOTHING
+                """, f"contact_{i}", f"contact_{i}@example.com", fake.name(), 
+                fake.phone_number(), datetime.utcnow())
+            
+            # Create test conversations
+            for i in range(500):
+                await conn.execute("""
+                    INSERT INTO conversations (id, contact_id, status, created_at) 
+                    VALUES ($1, $2, $3, $4)
+                    ON CONFLICT DO NOTHING
+                """, f"conv_{i}", f"contact_{i % 1000}", 
+                random.choice(['open', 'closed', 'pending']), datetime.utcnow())
+            
+            # Create test messages
+            for i in range(5000):
+                await conn.execute("""
+                    INSERT INTO messages (id, conversation_id, content, type, created_at) 
+                    VALUES ($1, $2, $3, $4, $5)
+                    ON CONFLICT DO NOTHING
+                """, f"msg_{i}", f"conv_{i % 500}", fake.text(), 
+                'text', datetime.utcnow() - timedelta(days=random.randint(0, 30)))
+            
+            await conn.close()
+        
+        asyncio.run(create_test_data())
+        EOF
+        
+        python create_test_data.py
+    
+    - name: Run database performance tests
+      run: |
+        # Test query performance
+        psql postgresql://postgres:postgres@localhost:5432/engage360_perf -c "
+        \timing on
+        SELECT COUNT(*) FROM conversations WHERE status = 'open';
+        SELECT c.*, co.name FROM conversations c JOIN contacts co ON c.contact_id = co.id LIMIT 100;
+        SELECT conversation_id, COUNT(*) as message_count FROM messages GROUP BY conversation_id ORDER BY message_count DESC LIMIT 10;
+        " > db-performance-results.txt
+    
+    - name: Upload database performance results
+      uses: actions/upload-artifact@v4
+      with:
+        name: database-performance-results
+        path: db-performance-results.txt
+        retention-days: 30
+
+  # Performance report
+  performance-report:
+    runs-on: ubuntu-latest
+    needs: [frontend-performance, backend-performance, database-performance]
+    if: always()
+    
+    steps:
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+    
+    - name: Generate performance report
+      run: |
+        echo "# Performance Test Report" > performance-report.md
+        echo "Generated on: $(date)" >> performance-report.md
+        echo "" >> performance-report.md
+        
+        echo "## Test Results Summary" >> performance-report.md
+        echo "- Frontend Performance: ${{ needs.frontend-performance.result }}" >> performance-report.md
+        echo "- Backend Performance: ${{ needs.backend-performance.result }}" >> performance-report.md
+        echo "- Database Performance: ${{ needs.database-performance.result }}" >> performance-report.md
+        echo "" >> performance-report.md
+        
+        echo "## Frontend Metrics" >> performance-report.md
+        if [ -d "lighthouse-results" ]; then
+          echo "Lighthouse results available in artifacts" >> performance-report.md
+        fi
+        echo "" >> performance-report.md
+        
+        echo "## Backend Load Test Results" >> performance-report.md
+        if [ -d "backend-performance-results" ]; then
+          echo "Load test results available in artifacts" >> performance-report.md
+        fi
+        echo "" >> performance-report.md
+        
+        echo "## Database Performance" >> performance-report.md
+        if [ -d "database-performance-results" ]; then
+          echo "Database performance results available in artifacts" >> performance-report.md
+        fi
+    
+    - name: Upload consolidated report
+      uses: actions/upload-artifact@v4
+      with:
+        name: performance-report
+        path: performance-report.md
+        retention-days: 90
+    
+    - name: Notify on performance degradation
+      if: contains(needs.*.result, 'failure')
+      uses: 8398a7/action-slack@v3
+      with:
+        status: failure
+        text: |
+          ⚠️ **Performance Test Failures Detected**
+          
+          One or more performance tests have failed:
+          - Frontend: ${{ needs.frontend-performance.result }}
+          - Backend: ${{ needs.backend-performance.result }}
+          - Database: ${{ needs.database-performance.result }}
+          
+          Please review the performance metrics and optimize as needed.
+          View details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      env:
+        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

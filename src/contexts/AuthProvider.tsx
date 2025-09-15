@@ -48,22 +48,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     if (!error && data.user) {
-      // Create profile immediately since email verification is disabled
-      await supabase
-        .from('profiles')
-        .insert({
-          id: data.user.id,
-          email: data.user.email || email,
-          first_name: firstName || '',
-          last_name: lastName || '',
-          company_name: company || '',
-          role: 'customer'
-        });
-
-      toast({
-        title: "Account created!",
-        description: "Welcome to FixiDesk! You can now access your dashboard.",
-      });
+      // Don't create profile or show success message yet - user needs to verify email first
+      // Profile will be created after email verification
     }
 
     return { error };
@@ -71,13 +57,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = async (email: string, password: string, totpCode?: string) => {
     try {
+      console.log('Attempting login with:', { email, hasPassword: !!password });
+      
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
 
+      console.log('Login response:', { data: !!data, error: error?.message });
+
       if (error) {
         console.error('Login error:', error);
+        toast({
+          title: "Login failed",
+          description: error.message || "Please check your credentials and try again.",
+          variant: "destructive"
+        });
         return { error };
       }
 

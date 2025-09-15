@@ -3,7 +3,7 @@ import React from "react";
 type Props = { children: React.ReactNode };
 type State = { hasError: boolean };
 
-export class ErrorBoundary extends React.Component<Props, State> {
+class ErrorBoundaryClass extends React.Component<Props, State> {
   constructor(props: Props) {
     super(props);
     this.state = { hasError: false };
@@ -31,4 +31,4 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 }
 
-
+export default ErrorBoundaryClass;

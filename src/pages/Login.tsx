@@ -32,7 +32,7 @@ export default function Login() {
   const [loginData, setLoginData] = useState<LoginForm | null>(null);
   const { toast } = useToast();
   const auth = useAuth();
-  const { signIn, isAuthenticated } = auth;
+  const { signIn, user } = auth;
   const navigate = useNavigate();
   const location = useLocation();
   
@@ -40,10 +40,10 @@ export default function Login() {
 
   // Redirect to dashboard when user is authenticated
   useEffect(() => {
-    if (isAuthenticated) {
+    if (user) {
       navigate(from, { replace: true });
     }
-  }, [isAuthenticated, navigate, from]);
+  }, [user, navigate, from]);
 
   const {
     register,
@@ -81,6 +81,12 @@ export default function Login() {
             variant: "destructive",
           });
         }
+      } else {
+        // Login successful - redirect will happen via useEffect when user state updates
+        toast({
+          title: "Login successful",
+          description: "Welcome back!",
+        });
       }
     } catch (error) {
       toast({

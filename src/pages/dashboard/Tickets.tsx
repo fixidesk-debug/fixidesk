@@ -47,6 +47,8 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { useEffect } from 'react';
+import { useSocketIO } from '@/hooks/useSocketIO';
 
 export default function Tickets() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -69,6 +71,15 @@ export default function Tickets() {
   });
   
   const { categories } = useTicketCategories();
+
+  // Listen for AI responses and surface as toast notifications
+  const { connected } = useSocketIO({
+    onEvent: (event, payload) => {
+      if (event === 'ai_response') {
+        toast({ title: 'AI suggestion', description: payload.message });
+      }
+    }
+  });
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -382,6 +393,23 @@ export default function Tickets() {
                             <DropdownMenuItem onClick={() => handleAddComment(ticket.id)}>
                               <MessageSquare className="mr-2 h-4 w-4" />
                               Add Comment
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={async () => {
+                              try {
+                                const resp = await fetch('/api/automation/ai/approve', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  credentials: 'include',
+                                  body: JSON.stringify({ ticket_id: ticket.id })
+                                });
+                                if (!resp.ok) throw new Error('Approve failed');
+                                toast({ title: 'AI Suggestion approved', description: 'Response sent to customer.' });
+                              } catch (e) {
+                                toast({ title: 'Approve failed', description: 'Could not approve AI suggestion.', variant: 'destructive' });
+                              }
+                            }}>
+                              <CheckCircle className="mr-2 h-4 w-4" />
+                              Approve AI Suggestion
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={() => handleAssignToMe(ticket.id)}>
