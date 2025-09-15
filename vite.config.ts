@@ -6,13 +6,25 @@ import path from "path";
 export default defineConfig(({ mode }) => ({
   server: {
     host: "0.0.0.0",
-    port: 8080,
+    port: 3000,
     allowedHosts: [
       "localhost",
       "127.0.0.1",
       "0.0.0.0",
       ".manusvm.computer"
     ],
+    watch: {
+      usePolling: true,
+      interval: 1000,
+      ignored: [
+        '**/node_modules/**',
+        '**/CRM/**',
+        '**/marketing/**',
+        '**/chat-service/**',
+        '**/deployment/**',
+        '**/database/**'
+      ]
+    },
   },
   // Optimized dependencies for faster builds
   optimizeDeps: {
