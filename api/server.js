@@ -17,6 +17,7 @@ const { metricsMiddleware, metricsHandler, startMetricsCollection, recordBusines
 
 // Import route handlers
 const authRoutes = require('./routes/auth');
+const ticketRoutes = require('./routes/tickets');
 const chatwootRoutes = require('./routes/chatwoot');
 const espocrmRoutes = require('./routes/espocrm');
 const mauticRoutes = require('./routes/mautic');
